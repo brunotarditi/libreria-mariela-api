@@ -31,7 +31,7 @@ func (r *productStockRepository) Create(productstock *models.ProductStock) error
 
 func (r *productStockRepository) FindByID(id uint) (models.ProductStock, error) {
 	var stock models.ProductStock
-	err := r.db.First(&stock, id).Error
+	err := r.db.Where("product_id = ?", id).First(&stock).Error
 	return stock, err
 }
 

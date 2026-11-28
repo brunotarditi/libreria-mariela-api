@@ -412,16 +412,22 @@ El prefijo global de la API es `/api/v1`.
 
 | Método | Endpoint | Descripción |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/budget` | Genera y descarga dinámicamente un documento PDF (`presupuesto.pdf`) de presupuesto comercial. |
-| `POST` | `/api/v1/budges` | Guarda un presupuesto en la base de datos (con cliente y lista de ítems en JSONB). |
-| `DELETE` | `/api/v1/budges/:id` | Elimina un presupuesto registrado. |
+| `GET` | `/api/v1/budgets` | Lista todos los presupuestos emitidos (`id`, `client_name`, `description`, `total`, `created_at`). |
+| `GET` | `/api/v1/budgets/:id` | Retorna el detalle completo del presupuesto con sus ítems. |
+| `POST` | `/api/v1/budgets` | Crea un presupuesto calculando subtotales y total automáticamente. |
+| `DELETE` | `/api/v1/budgets/:id` | Elimina un presupuesto registrado. |
+| `GET` | `/api/v1/budgets/:id/pdf` | Genera y descarga el documento PDF (`presupuesto_{id}.pdf`) con datos reales usando Maroto. |
+| `GET` | `/api/v1/budgets/:id/export` | Alias alternativo para descargar el PDF del presupuesto. |
 
-**Body de guardado de presupuesto:**
+**Body para crear un presupuesto (`POST /api/v1/budgets`):**
 ```json
 {
-  "client_name": "Instituto Manuel Belgrano",
-  "description": "Presupuesto para útiles escolares de inicio de ciclo",
-  "items": ["Cuaderno A4 x 50", "Lapicera Azul x 100", "Regla 30cm x 50"]
+  "client_name": "Juan Pérez",
+  "description": "Lista de útiles escolares 1er grado",
+  "items": [
+    { "product_name": "Lapicera Bic", "quantity": 2, "unit_price": 800.0 },
+    { "product_name": "Cuaderno Gloria", "quantity": 3, "unit_price": 4500.0 }
+  ]
 }
 ```
 

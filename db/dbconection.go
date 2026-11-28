@@ -63,6 +63,7 @@ func AutoMigrate() {
 		&models.StockMovement{},
 		&models.AuditLog{},
 		&models.Notification{},
+		&models.Budget{},
 	)
 }
 

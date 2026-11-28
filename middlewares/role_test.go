@@ -32,6 +32,7 @@ func setupTestRouterWithRoles(roles []string) *gin.Engine {
 	r.POST("/api/v1/products", func(c *gin.Context) { c.Status(http.StatusCreated) })
 	r.DELETE("/api/v1/products/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.DELETE("/api/v1/notifications/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.DELETE("/api/v1/budgets/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	return r
 }
@@ -92,6 +93,14 @@ func TestRoleMiddleware_UserAccess(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200 for USER DELETE notification, got %d", w.Code)
+	}
+
+	// USER can delete budget
+	req, _ = http.NewRequest(http.MethodDelete, "/api/v1/budgets/1", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200 for USER DELETE budget, got %d", w.Code)
 	}
 
 	// USER cannot delete a product (requires ADMIN or OWNER)

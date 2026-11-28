@@ -22,8 +22,8 @@ func NewDashboardRepository(db *gorm.DB) DashboardRepository {
 func (r *dashboardRepositoryRepository) GetAuditLog() ([]responses.AuditLog, error) {
 	var auditLogs []responses.AuditLog
 	err := r.db.Model(&models.AuditLog{}).
-		Where("audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ?",
-			"/api/v1/products%", "/api/v1/brands%", "/api/v1/customers%", "/api/v1/suppliers%", "/api/v1/categories%").
+		Where("audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ? OR audit_logs.route LIKE ?",
+			"/api/v1/products%", "/api/v1/brands%", "/api/v1/customers%", "/api/v1/suppliers%", "/api/v1/categories%", "/api/v1/budgets%").
 		Where("audit_logs.method IN (?, ?, ?, ?)", "POST", "PUT", "PATCH", "DELETE").
 		Order("audit_logs.request_at DESC").
 		Limit(5).
@@ -42,6 +42,7 @@ func (r *dashboardRepositoryRepository) GetAuditLog() ([]responses.AuditLog, err
                 WHEN audit_logs.route LIKE '/api/v1/customers%' THEN 'Clientes'
                 WHEN audit_logs.route LIKE '/api/v1/suppliers%' THEN 'Proveedores'
                 WHEN audit_logs.route LIKE '/api/v1/categories%' THEN 'Categorías'
+                WHEN audit_logs.route LIKE '/api/v1/budgets%' THEN 'Presupuestos'
                 ELSE ''
             END AS entity,
             CASE 

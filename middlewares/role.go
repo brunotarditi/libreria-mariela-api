@@ -42,9 +42,10 @@ func RoleMiddleware() gin.HandlerFunc {
 			}
 		}
 
-		// DELETE requiere ADMIN u OWNER (se permite WRITE o USER para gestionar notificaciones propias)
+		// DELETE requiere ADMIN u OWNER (se permite WRITE o USER para gestionar notificaciones propias y presupuestos)
 		if c.Request.Method == http.MethodDelete {
-			if c.FullPath() == "/api/v1/notifications" || c.FullPath() == "/api/v1/notifications/:id" {
+			if c.FullPath() == "/api/v1/notifications" || c.FullPath() == "/api/v1/notifications/:id" ||
+				c.FullPath() == "/api/v1/budgets/:id" {
 				if !hasRole("WRITE") && !hasRole("USER") && !hasRole("ADMIN") {
 					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de escritura (WRITE) requeridos"})
 					return
