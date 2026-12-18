@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"libreria/services"
 	"libreria/utils"
 	"net/http"
@@ -48,8 +49,17 @@ func (c *ProductController) GetExport() gin.HandlerFunc {
 
 func (c *ProductController) ImportFromExcel() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		const maxFileSize int64 = 8 << 20
+		const maxMultipartOverhead int64 = 64 << 10
+		ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxFileSize+maxMultipartOverhead)
+
 		fileHeader, err := ctx.FormFile("file")
 		if err != nil {
+			var maxBytesError *http.MaxBytesError
+			if errors.As(err, &maxBytesError) {
+				ctx.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "El archivo excede el tamaño máximo permitido (8 MB)"})
+				return
+			}
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Archivo requerido"})
 			return
 		}
@@ -59,7 +69,7 @@ func (c *ProductController) ImportFromExcel() gin.HandlerFunc {
 			return
 		}
 
-		if fileHeader.Size > 8<<20 {
+		if fileHeader.Size > maxFileSize {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "El archivo excede el tamaño máximo permitido (8 MB)"})
 			return
 		}

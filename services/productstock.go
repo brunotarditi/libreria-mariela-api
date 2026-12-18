@@ -45,31 +45,29 @@ func (s *productStockService) WithTx(tx *gorm.DB) ProductStockService {
 }
 
 func (s *productStockService) ApplyMovement(productStock models.ProductStock, movementType int) error {
-	stockExist, err := s.productStockRepo.FindByID(productStock.ProductID)
-	if err != nil && err != gorm.ErrRecordNotFound {
-		return err
+	if productStock.Quantity <= 0 {
+		return repositories.ErrInvalidStockQuantity
 	}
-	if err == gorm.ErrRecordNotFound {
-		if err := s.productStockRepo.Create(&productStock); err != nil {
-			return err
+
+	var stockExist models.ProductStock
+	var err error
+	switch movementType {
+	case int(constants.STOCK_MOVEMENT_TYPE_IN):
+		stockExist, err = s.productStockRepo.AddQuantity(productStock.ProductID, productStock.Quantity)
+	case int(constants.STOCK_MOVEMENT_TYPE_OUT):
+		stockExist, err = s.productStockRepo.DecrementQuantity(productStock.ProductID, productStock.Quantity)
+		if err == repositories.ErrInsufficientStock {
+			return fmt.Errorf("stock insuficiente para producto %d", productStock.ProductID)
 		}
-		return nil
+	default:
+		return fmt.Errorf("tipo de movimiento de stock inválido: %d", movementType)
 	}
-
-	if movementType == int(constants.STOCK_MOVEMENT_TYPE_IN) {
-		stockExist.Quantity += productStock.Quantity
-	}
-
-	if movementType == int(constants.STOCK_MOVEMENT_TYPE_OUT) {
-		stockExist.Quantity -= productStock.Quantity
+	if err != nil {
+		return err
 	}
 
 	if stockExist.Quantity < 0 {
 		return fmt.Errorf("stock insuficiente para producto %d", productStock.ProductID)
-	}
-
-	if err := s.productStockRepo.Update(&stockExist); err != nil {
-		return err
 	}
 
 	// Trigger automático: alerta cuando el stock llega a 0 o al stock mínimo (<= 5 unidades)

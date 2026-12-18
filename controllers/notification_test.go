@@ -60,6 +60,10 @@ func TestNotificationController_Endpoints(t *testing.T) {
 	ctrl := NewNotificationController(mockService)
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", uint(1))
+		c.Next()
+	})
 	r.GET("/notifications", ctrl.GetNotifications)
 	r.PATCH("/notifications/:id/read", ctrl.MarkAsRead)
 	r.PATCH("/notifications/read-all", ctrl.MarkAllAsRead)
@@ -126,4 +130,19 @@ func TestNotificationController_Endpoints(t *testing.T) {
 			t.Fatalf("expected 200, got %d", w.Code)
 		}
 	})
+}
+
+func TestNotificationController_RejectsMutationWithoutUserID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctrl := NewNotificationController(&mockNotificationService{})
+
+	r := gin.New()
+	r.PATCH("/notifications/read-all", ctrl.MarkAllAsRead)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/notifications/read-all", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without user ID, got %d", w.Code)
+	}
 }

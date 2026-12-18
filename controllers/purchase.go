@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"fmt"
 	"libreria/requests"
 	"libreria/services"
 	"net/http"
@@ -10,17 +9,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type PurchaseHistoryController struct {
-	service services.PurchaseHistoryService
+type PurchaseController struct {
+	service services.PurchaseService
 }
 
-func NewPurchaseHistoryController(service services.PurchaseHistoryService) *PurchaseHistoryController {
-	return &PurchaseHistoryController{service: service}
+func NewPurchaseController(service services.PurchaseService) *PurchaseController {
+	return &PurchaseController{service: service}
 }
 
-func (c *PurchaseHistoryController) CreatePurchaseHistory() gin.HandlerFunc {
+func (c *PurchaseController) CreatePurchase() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		var request requests.PurchaseHistoryRequest
+		var request requests.PurchaseRequest
 		if err := ctx.ShouldBindJSON(&request); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -36,15 +35,15 @@ func (c *PurchaseHistoryController) CreatePurchaseHistory() gin.HandlerFunc {
 	}
 }
 
-func (c *PurchaseHistoryController) DeletePurchaseHistory() gin.HandlerFunc {
+func (c *PurchaseController) DeletePurchase() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		id := ctx.Param("id")
-		purchaseHistoryID, err := strconv.ParseUint(id, 10, 64)
+		purchaseID, err := strconv.ParseUint(id, 10, 64)
 		if err != nil {
-			fmt.Println("Conversion error:", err)
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "ID inválido: debe ser numérico"})
 			return
 		}
-		if err := c.service.DeletePurchase(purchaseHistoryID); err != nil {
+		if err := c.service.DeletePurchase(purchaseID); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

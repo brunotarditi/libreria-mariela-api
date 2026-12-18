@@ -9,17 +9,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type SellHistoryController struct {
-	service services.SellHistoryService
+type SellController struct {
+	service services.SellService
 }
 
-func NewSellHistoryControllerController(service services.SellHistoryService) *SellHistoryController {
-	return &SellHistoryController{service: service}
+func NewSellController(service services.SellService) *SellController {
+	return &SellController{service: service}
 }
 
-func (c *SellHistoryController) CreateSellHistory() gin.HandlerFunc {
+func (c *SellController) CreateSell() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		var request requests.SellHistoryRequest
+		var request requests.SellRequest
 		if err := ctx.ShouldBindJSON(&request); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -35,15 +35,15 @@ func (c *SellHistoryController) CreateSellHistory() gin.HandlerFunc {
 	}
 }
 
-func (c *SellHistoryController) DeleteSellHistory() gin.HandlerFunc {
+func (c *SellController) DeleteSell() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		id := ctx.Param("id")
-		sellHistoryID, err := strconv.ParseUint(id, 10, 64)
+		sellID, err := strconv.ParseUint(id, 10, 64)
 		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "ID inválido: debe ser numérico"})
 			return
 		}
-		if err := c.service.DeleteSell(sellHistoryID); err != nil {
+		if err := c.service.DeleteSell(sellID); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

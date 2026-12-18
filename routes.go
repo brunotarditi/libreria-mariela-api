@@ -27,8 +27,9 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	dashboardRepo := repositories.NewDashboardRepository(app.DB)
 	productRepo := repositories.NewProductRepository(app.DB)
 	productStockRepo := repositories.NewProductStockRepository(app.DB)
-	purchaseRepo := repositories.NewPurchaseHistoryRepository(app.DB)
-	sellRepo := repositories.NewSellHistoryRepository(app.DB)
+	purchaseRepo := repositories.NewPurchaseRepository(app.DB)
+	sellRepo := repositories.NewSellRepository(app.DB)
+	priceListRepo := repositories.NewPriceListRepository(app.DB)
 	stockMovementRepo := repositories.NewStockMovementRepository(app.DB)
 	notificationRepo := repositories.NewNotificationRepository(app.DB)
 	searchRepo := repositories.NewSearchRepository(app.DB)
@@ -38,16 +39,18 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	productService := services.NewProductService(app.DB, productRepo, categoryOps, brandOps)
 	productStockService := services.NewProductStockService(app.DB, productStockRepo, notificationService)
 	stockMovementService := services.NewStockMovementService(app.DB, stockMovementRepo)
-	purchaseService := services.NewPurchaseHistoryService(app.DB, purchaseRepo, productStockRepo, stockMovementRepo, productStockService, stockMovementService)
-	sellService := services.NewSellHistoryService(app.DB, sellRepo, productStockRepo, stockMovementRepo, productStockService, stockMovementService)
+	purchaseService := services.NewPurchaseService(app.DB, purchaseRepo, priceListRepo, productStockService, stockMovementService)
+	sellService := services.NewSellService(app.DB, sellRepo, productStockRepo, priceListRepo, productStockService, stockMovementService)
+	priceListService := services.NewPriceListService(app.DB, priceListRepo)
 	dashboardService := services.NewDashboardService(app.DB, dashboardRepo, supplierOps, customerdOps, productOps)
 	budgetService := services.NewBudgetService(app.DB, budgetRepo)
 	searchService := services.NewSearchService(app.DB, searchRepo)
 
 	// Controladores
 	productController := controllers.NewProductController(productService)
-	purchaseController := controllers.NewPurchaseHistoryController(purchaseService)
-	sellController := controllers.NewSellHistoryControllerController(sellService)
+	purchaseController := controllers.NewPurchaseController(purchaseService)
+	sellController := controllers.NewSellController(sellService)
+	priceListController := controllers.NewPriceListController(priceListService)
 	dashboardController := controllers.NewDashboardController(dashboardService)
 	budgetController := controllers.NewBudgetController(budgetService)
 	authController := controllers.NewAuthController(app.PeakAuthClient, notificationService)
@@ -129,21 +132,21 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 			products.DELETE("/:id", common.Delete(productOps))
 			products.POST("/bulk-delete", common.BulkDelete(productOps))
 		}
-		purchaseHistories := private.Group("/purchases")
+		purchases := private.Group("/purchases")
 		{
-			ops := common.NewGormOperations[models.PurchaseHistory](app.DB.Preload("Product").Preload("Supplier"))
-			purchaseHistories.GET("", common.Get(ops))
-			purchaseHistories.GET("/:id", common.GetByID(ops))
-			purchaseHistories.POST("", purchaseController.CreatePurchaseHistory())
-			purchaseHistories.DELETE("/:id", purchaseController.DeletePurchaseHistory())
+			ops := common.NewGormOperations[models.Purchase](app.DB.Preload("Supplier").Preload("Items").Preload("Items.Product"))
+			purchases.GET("", common.Get(ops))
+			purchases.GET("/:id", common.GetByID(ops))
+			purchases.POST("", purchaseController.CreatePurchase())
+			purchases.DELETE("/:id", purchaseController.DeletePurchase())
 		}
-		sellHistories := private.Group("/sells")
+		sells := private.Group("/sells")
 		{
-			ops := common.NewGormOperations[models.SellHistory](app.DB.Preload("Product").Preload("Customer"))
-			sellHistories.GET("", common.Get(ops))
-			sellHistories.GET("/:id", common.GetByID(ops))
-			sellHistories.POST("", sellController.CreateSellHistory())
-			sellHistories.DELETE("/:id", sellController.DeleteSellHistory())
+			ops := common.NewGormOperations[models.Sell](app.DB.Preload("Customer").Preload("Items").Preload("Items.Product"))
+			sells.GET("", common.Get(ops))
+			sells.GET("/:id", common.GetByID(ops))
+			sells.POST("", sellController.CreateSell())
+			sells.DELETE("/:id", sellController.DeleteSell())
 		}
 		productStocks := private.Group("/product-stocks")
 		{
@@ -159,10 +162,12 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 		}
 		priceLists := private.Group("/prices")
 		{
-			ops := common.NewGormOperations[models.PriceList](app.DB)
+			ops := common.NewGormOperations[models.PriceList](app.DB.Preload("Product"))
 			priceLists.GET("", common.Get(ops))
+			priceLists.GET("/current", priceListController.GetAllCurrent())
+			priceLists.GET("/product/:product_id", priceListController.GetCurrentByProductID())
 			priceLists.GET("/:id", common.GetByID(ops))
-			priceLists.POST("", common.Create[models.PriceList, requests.PriceListRequest](ops))
+			priceLists.POST("", priceListController.SetPrice())
 		}
 		dashboard := private.Group("/dashboard")
 		{

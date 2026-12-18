@@ -5,6 +5,7 @@ import (
 	"libreria/models"
 	"log"
 	"os"
+	"strings"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -22,8 +23,14 @@ func ConnectDB() (db *gorm.DB) {
 		}
 	}
 
-	sslMode := os.Getenv("DB_SSLMODE")
-	if sslMode == "" {
+	sslMode := strings.ToLower(os.Getenv("DB_SSLMODE"))
+	if strings.EqualFold(os.Getenv("ENV"), "production") {
+		switch sslMode {
+		case "require", "verify-ca", "verify-full":
+		default:
+			log.Fatal("Error: en producción DB_SSLMODE debe ser require, verify-ca o verify-full")
+		}
+	} else if sslMode == "" {
 		sslMode = "disable"
 	}
 
@@ -50,21 +57,26 @@ func AutoMigrate() {
 	if postgresqlDB == nil {
 		log.Fatal("La base de datos no está inicializada")
 	}
-	postgresqlDB.AutoMigrate(
+	if err := postgresqlDB.AutoMigrate(
 		&models.Category{},
 		&models.Brand{},
 		&models.Customer{},
 		&models.Supplier{},
 		&models.Product{},
-		&models.PurchaseHistory{},
-		&models.SellHistory{},
+		&models.Purchase{},
+		&models.PurchaseItem{},
+		&models.Sell{},
+		&models.SellItem{},
 		&models.PriceList{},
 		&models.ProductStock{},
 		&models.StockMovement{},
 		&models.AuditLog{},
 		&models.Notification{},
+		&models.NotificationUserState{},
 		&models.Budget{},
-	)
+	); err != nil {
+		log.Fatalf("Error ejecutando AutoMigrate: %v", err)
+	}
 }
 
 func DisconnectDB() {

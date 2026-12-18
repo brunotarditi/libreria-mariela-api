@@ -1,9 +1,11 @@
 package repositories
 
 import (
+	"errors"
 	"libreria/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type NotificationRepository interface {
@@ -23,25 +25,31 @@ type notificationRepository struct {
 	db *gorm.DB
 }
 
+var errNotificationUserIDRequired = errors.New("user ID required")
+
 func NewNotificationRepository(db *gorm.DB) NotificationRepository {
 	return &notificationRepository{db: db}
 }
 
 func (r *notificationRepository) FindAll(userID *uint, unreadOnly bool, limit int) ([]models.Notification, error) {
 	var notifications []models.Notification
-	query := r.db.Model(&models.Notification{})
-
+	query := r.db.Table("notifications AS n")
 	if userID != nil {
-		query = query.Where("user_id IS NULL OR user_id = ?", *userID)
+		query = query.
+			Select("n.id, n.user_id, n.title, n.message, n.type, n.icon, n.route, CASE WHEN n.user_id IS NULL THEN COALESCE(nus.is_read, n.is_read) ELSE n.is_read END AS is_read, n.created_at, n.updated_at").
+			Joins("LEFT JOIN notification_user_states AS nus ON nus.notification_id = n.id AND nus.user_id = ?", *userID).
+			Where("(n.user_id IS NULL AND COALESCE(nus.is_deleted, false) = false) OR n.user_id = ?", *userID)
+		if unreadOnly {
+			query = query.Where("((n.user_id IS NULL AND COALESCE(nus.is_read, n.is_read) = false) OR (n.user_id = ? AND n.is_read = false))", *userID)
+		}
 	} else {
-		query = query.Where("user_id IS NULL")
+		query = query.Select("n.*").Where("n.user_id IS NULL")
+		if unreadOnly {
+			query = query.Where("n.is_read = ?", false)
+		}
 	}
 
-	if unreadOnly {
-		query = query.Where("is_read = ?", false)
-	}
-
-	query = query.Order("created_at DESC")
+	query = query.Order("n.created_at DESC")
 
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -54,12 +62,13 @@ func (r *notificationRepository) FindAll(userID *uint, unreadOnly bool, limit in
 
 func (r *notificationRepository) CountUnread(userID *uint) (int64, error) {
 	var count int64
-	query := r.db.Model(&models.Notification{}).Where("is_read = ?", false)
-
+	query := r.db.Table("notifications AS n")
 	if userID != nil {
-		query = query.Where("user_id IS NULL OR user_id = ?", *userID)
+		query = query.
+			Joins("LEFT JOIN notification_user_states AS nus ON nus.notification_id = n.id AND nus.user_id = ?", *userID).
+			Where("(n.user_id IS NULL AND COALESCE(nus.is_deleted, false) = false AND COALESCE(nus.is_read, n.is_read) = false) OR (n.user_id = ? AND n.is_read = false)", *userID)
 	} else {
-		query = query.Where("user_id IS NULL")
+		query = query.Where("n.user_id IS NULL AND n.is_read = ?", false)
 	}
 
 	err := query.Count(&count).Error
@@ -73,37 +82,119 @@ func (r *notificationRepository) FindByID(id uint) (models.Notification, error) 
 }
 
 func (r *notificationRepository) MarkAsRead(id uint, userID *uint) error {
-	query := r.db.Model(&models.Notification{}).Where("id = ?", id)
-	if userID != nil {
-		query = query.Where("user_id IS NULL OR user_id = ?", *userID)
+	if userID == nil {
+		return errNotificationUserIDRequired
 	}
-	return query.Update("is_read", true).Error
+
+	result := r.db.Model(&models.Notification{}).
+		Where("id = ? AND user_id = ?", id, *userID).
+		Update("is_read", true)
+	if result.Error != nil || result.RowsAffected > 0 {
+		return result.Error
+	}
+
+	var globalCount int64
+	if err := r.db.Model(&models.Notification{}).Where("id = ? AND user_id IS NULL", id).Count(&globalCount).Error; err != nil {
+		return err
+	}
+	if globalCount == 0 {
+		return nil
+	}
+
+	return r.upsertUserState(models.NotificationUserState{
+		NotificationID: id,
+		UserID:         *userID,
+		IsRead:         true,
+	}, "is_read")
 }
 
 func (r *notificationRepository) MarkAllAsRead(userID *uint) (int64, error) {
-	query := r.db.Model(&models.Notification{}).Where("is_read = ?", false)
-	if userID != nil {
-		query = query.Where("user_id IS NULL OR user_id = ?", *userID)
+	if userID == nil {
+		return 0, errNotificationUserIDRequired
 	}
-	res := query.Update("is_read", true)
-	return res.RowsAffected, res.Error
+
+	var updated int64
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		personalResult := tx.Model(&models.Notification{}).
+			Where("user_id = ? AND is_read = ?", *userID, false).
+			Update("is_read", true)
+		if personalResult.Error != nil {
+			return personalResult.Error
+		}
+		updated = personalResult.RowsAffected
+
+		var globalIDs []uint
+		err := tx.Table("notifications AS n").
+			Select("n.id").
+			Joins("LEFT JOIN notification_user_states AS nus ON nus.notification_id = n.id AND nus.user_id = ?", *userID).
+			Where("n.user_id IS NULL AND COALESCE(nus.is_read, n.is_read) = false AND COALESCE(nus.is_deleted, false) = false").
+			Pluck("n.id", &globalIDs).Error
+		if err != nil {
+			return err
+		}
+		if len(globalIDs) == 0 {
+			return nil
+		}
+
+		states := make([]models.NotificationUserState, 0, len(globalIDs))
+		for _, notificationID := range globalIDs {
+			states = append(states, models.NotificationUserState{
+				NotificationID: notificationID,
+				UserID:         *userID,
+				IsRead:         true,
+			})
+		}
+		if err := tx.Clauses(userStateConflict("is_read")).Create(&states).Error; err != nil {
+			return err
+		}
+		updated += int64(len(globalIDs))
+		return nil
+	})
+	return updated, err
 }
 
 func (r *notificationRepository) Delete(id uint, userID *uint) error {
-	query := r.db.Where("id = ?", id)
-	if userID != nil {
-		query = query.Where("user_id IS NULL OR user_id = ?", *userID)
+	if userID == nil {
+		return errNotificationUserIDRequired
 	}
-	return query.Delete(&models.Notification{}).Error
+
+	result := r.db.Where("id = ? AND user_id = ?", id, *userID).Delete(&models.Notification{})
+	if result.Error != nil || result.RowsAffected > 0 {
+		return result.Error
+	}
+
+	var globalCount int64
+	if err := r.db.Model(&models.Notification{}).Where("id = ? AND user_id IS NULL", id).Count(&globalCount).Error; err != nil {
+		return err
+	}
+	if globalCount == 0 {
+		return nil
+	}
+
+	return r.upsertUserState(models.NotificationUserState{
+		NotificationID: id,
+		UserID:         *userID,
+		IsDeleted:      true,
+	}, "is_deleted")
 }
 
 func (r *notificationRepository) DeleteAll(userID *uint) (int64, error) {
-	query := r.db.Model(&models.Notification{})
-	if userID != nil {
-		query = query.Where("user_id = ?", *userID)
+	if userID == nil {
+		return 0, errNotificationUserIDRequired
 	}
-	res := query.Delete(&models.Notification{})
+	res := r.db.Where("user_id = ?", *userID).Delete(&models.Notification{})
 	return res.RowsAffected, res.Error
+}
+
+func (r *notificationRepository) upsertUserState(state models.NotificationUserState, updateColumn string) error {
+	return r.db.Clauses(userStateConflict(updateColumn)).Create(&state).Error
+}
+
+func userStateConflict(updateColumn string) clause.OnConflict {
+	return clause.OnConflict{
+		Columns:   []clause.Column{{Name: "notification_id"}, {Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{updateColumn}),
+	}
 }
 
 func (r *notificationRepository) Create(notification *models.Notification) error {

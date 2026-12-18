@@ -8,7 +8,7 @@
 
 **Librería Mariela API** es el backend RESTful diseñado para gestionar de manera integral las operaciones comerciales y de inventario de una librería y papelería comercial/escolar.
 
-El sistema administra catálogo de productos, control de stock automatizado, registro transaccional de compras y ventas con cálculo de **costo promedio ponderado (PPP)**, listas de precios, presupuestos en PDF, importación/exportación masiva mediante hojas de cálculo Excel, registro de auditoría de peticiones y autenticación OAuth 2.0 delegada con Peak Auth.
+El sistema administra catálogo de productos, control de stock automatizado, registro transaccional de compras y ventas con una estimación de costos basada en compras históricas, listas de precios, presupuestos en PDF, importación/exportación masiva mediante hojas de cálculo Excel, registro de auditoría de peticiones y autenticación OAuth 2.0 delegada con Peak Auth.
 
 ---
 
@@ -48,10 +48,9 @@ El sistema administra catálogo de productos, control de stock automatizado, reg
   - Las compras incrementan el stock e insertan movimientos de entrada (`IN`).
   - Las ventas validan existencias, descuentan el stock e insertan movimientos de salida (`OUT`).
   - Posibilidad de anulación de compras y ventas con reversión automática y consistente de existencias.
-- **Costeo Inteligente y Fijación de Precios**:
-  - Cálculo de costo unitario promedio ponderado según el historial de compras del producto.
-  - Determinación automática del precio de venta sugerido basado en el margen de ganancia configurado:
-    $$\text{Precio} = \text{Costo Promedio} \times \left(1 + \frac{\text{Margen}}{100}\right)$$
+- **Costos y listas de precios**:
+  - Estimación del costo unitario a partir de las compras históricas del producto.
+  - Registro versionado de precios por producto; las ventas usan el precio activo y vigente de la lista.
 - **Procesamiento de Archivos Excel (.xlsx)**:
   - Exportación dinámica del catálogo completo de productos con formato estilizado.
   - Importación y actualización masiva de productos desde archivos Excel vía `multipart/form-data`.
@@ -125,6 +124,8 @@ cp .env.example .env
 
 Configura las siguientes variables según tu entorno:
 
+En producción `DB_SSLMODE` es obligatorio y no puede ser `disable`. Se recomienda `verify-full` para validar tanto el certificado como el hostname; `require` cifra la conexión, pero no valida la identidad del servidor.
+
 | Variable | Descripción | Ejemplo / Valor por Defecto |
 | :--- | :--- | :--- |
 | `ENV` | Entorno de ejecución (`development` / `production`) | `development` |
@@ -133,6 +134,7 @@ Configura las siguientes variables según tu entorno:
 | `DB_USER` | Usuario de la base de datos | `postgres` |
 | `DB_PASSWORD` | Contraseña del usuario de la base de datos | `secret` |
 | `DB_NAME` | Nombre de la base de datos | `libreria_mariela` |
+| `DB_SSLMODE` | Modo TLS de PostgreSQL (`require`, `verify-ca` o `verify-full` en producción) | `disable` solo fuera de producción |
 | `ALLOWED_ORIGINS` | Orígenes permitidos para CORS (separados por coma) | `http://localhost:4200,http://localhost:3000` |
 | `PEAK_AUTH_URL` | URL base del servidor de autenticación Peak Auth | `http://localhost:9009` |
 | `PEAK_AUTH_CLIENT_ID` | Identificador de cliente registrado en Peak Auth | `libreria-mariela` |
@@ -227,9 +229,9 @@ El prefijo global de la API es `/api/v1`.
 | Método | Endpoint | Descripción |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/notifications` | Lista notificaciones del usuario/sistema (`?unread=true`, `?limit=20`). Incluye `unread_count`. |
-| `PATCH` | `/api/v1/notifications/:id/read` | Marca una notificación específica como leída. |
-| `PATCH` | `/api/v1/notifications/read-all` | Marca todas las notificaciones del usuario/sistema como leídas. |
-| `DELETE` | `/api/v1/notifications/:id` | Elimina una notificación por su ID. |
+| `PATCH` | `/api/v1/notifications/:id/read` | Marca una notificación específica como leída; el estado de las notificaciones globales es individual por usuario. |
+| `PATCH` | `/api/v1/notifications/read-all` | Marca como leídas las notificaciones visibles para el usuario autenticado. |
+| `DELETE` | `/api/v1/notifications/:id` | Elimina una notificación personal o descarta una global solo para el usuario autenticado. |
 | `DELETE` | `/api/v1/notifications` | Elimina todas las notificaciones personales del usuario autenticado. |
 
 ---
@@ -396,7 +398,7 @@ El prefijo global de la API es `/api/v1`.
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/prices` | Lista los registros de precios. |
 | `GET` | `/api/v1/prices/:id` | Obtiene un precio por ID. |
-| `POST` | `/api/v1/prices` | Registra un nuevo precio para un producto con fecha de vigencia (`effective_at`). |
+| `POST` | `/api/v1/prices` | Publica una nueva versión de precio para un producto, vigente desde su creación. |
 
 **Body:**
 ```json
@@ -405,6 +407,8 @@ El prefijo global de la API es `/api/v1`.
   "price": 2800.00
 }
 ```
+
+Cada publicación conserva el historial. Para ventas y presupuestos se toma el registro activo más reciente cuya fecha `effective_at` ya comenzó. Para cambiar un precio, se publica una nueva versión.
 
 ---
 
@@ -435,10 +439,10 @@ El prefijo global de la API es `/api/v1`.
 
 ## 💡 Lógica de Negocio Destacada
 
-1. **Cálculo de Costo Promedio Ponderado**:
-   Al registrar una venta, la API analiza las compras históricas cronológicas del producto y el stock disponible para determinar el valor unitario de reposición/costo actual.
-2. **Margen de Utilidad Dinámico**:
-   El precio final de la venta se calcula con el porcentaje `profit_margin` asignado en la entidad `Product`, asegurando la rentabilidad deseada en cada transacción.
+1. **Precio de venta**:
+   Al registrar una compra, la API calcula un precio sugerido con el costo unitario de esa compra y el `profit_margin` del producto: `costo × (1 + margen / 100)`. El usuario puede confirmar su publicación como nueva versión de la lista; la API exige un precio activo y vigente de esa lista al registrar una venta.
+2. **Costo asociado a la venta**:
+   La API guarda un costo promedio estimado a partir del stock actual y las compras históricas. El cálculo actual recorre compras antiguas hasta cubrir la cantidad en stock, pero no asigna las ventas a lotes de compra; por eso no debe considerarse una implementación contable correcta de PPP ni FIFO.
 3. **Consistencia Transaccional (ACID)**:
    Todas las operaciones de compra y venta utilizan transacciones de base de datos (`tx.Begin()`, `tx.Commit()`, `tx.Rollback()`). Si la actualización de stock o el movimiento fallan, toda la operación se descarta de inmediato para prevenir inconsistencias en el inventario.
 4. **Auditoría No Bloqueante**:

@@ -16,3 +16,11 @@ type Notification struct {
 	CreatedAt time.Time `gorm:"not null;index" json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+type NotificationUserState struct {
+	ID             uint `gorm:"primaryKey"`
+	NotificationID uint `gorm:"not null;uniqueIndex:idx_notification_user_state"`
+	UserID         uint `gorm:"not null;uniqueIndex:idx_notification_user_state"`
+	IsRead         bool `gorm:"not null;default:false"`
+	IsDeleted      bool `gorm:"not null;default:false"`
+}

@@ -42,7 +42,10 @@ func (ctrl *NotificationController) MarkAsRead(c *gin.Context) {
 		return
 	}
 
-	userID := utils.GetUserIDFromContext(c)
+	userID, ok := notificationUserID(c)
+	if !ok {
+		return
+	}
 	if err := ctrl.service.MarkAsRead(uint(id64), userID); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -55,7 +58,10 @@ func (ctrl *NotificationController) MarkAsRead(c *gin.Context) {
 }
 
 func (ctrl *NotificationController) MarkAllAsRead(c *gin.Context) {
-	userID := utils.GetUserIDFromContext(c)
+	userID, ok := notificationUserID(c)
+	if !ok {
+		return
+	}
 	count, err := ctrl.service.MarkAllAsRead(userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -76,7 +82,10 @@ func (ctrl *NotificationController) Delete(c *gin.Context) {
 		return
 	}
 
-	userID := utils.GetUserIDFromContext(c)
+	userID, ok := notificationUserID(c)
+	if !ok {
+		return
+	}
 	if err := ctrl.service.Delete(uint(id64), userID); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -89,7 +98,10 @@ func (ctrl *NotificationController) Delete(c *gin.Context) {
 }
 
 func (ctrl *NotificationController) ClearAll(c *gin.Context) {
-	userID := utils.GetUserIDFromContext(c)
+	userID, ok := notificationUserID(c)
+	if !ok {
+		return
+	}
 	count, err := ctrl.service.ClearAll(userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -101,4 +113,13 @@ func (ctrl *NotificationController) ClearAll(c *gin.Context) {
 		"message":       "Todas las notificaciones fueron eliminadas",
 		"deleted_count": count,
 	})
+}
+
+func notificationUserID(c *gin.Context) (*uint, bool) {
+	userID := utils.GetUserIDFromContext(c)
+	if userID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "ID de usuario requerido"})
+		return nil, false
+	}
+	return userID, true
 }
