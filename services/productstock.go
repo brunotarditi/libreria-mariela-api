@@ -18,9 +18,18 @@ type productStockService struct {
 	db                  *gorm.DB
 	productStockRepo    repositories.ProductStockRepository
 	notificationService NotificationService
+	settingsRepo        repositories.SettingsRepository
 }
 
 func NewProductStockService(db *gorm.DB, stockRepo repositories.ProductStockRepository, notificationService ...NotificationService) ProductStockService {
+	return newProductStockService(db, stockRepo, nil, notificationService...)
+}
+
+func NewProductStockServiceWithSettings(db *gorm.DB, stockRepo repositories.ProductStockRepository, settingsRepo repositories.SettingsRepository, notificationService ...NotificationService) ProductStockService {
+	return newProductStockService(db, stockRepo, settingsRepo, notificationService...)
+}
+
+func newProductStockService(db *gorm.DB, stockRepo repositories.ProductStockRepository, settingsRepo repositories.SettingsRepository, notificationService ...NotificationService) ProductStockService {
 	var notifService NotificationService
 	if len(notificationService) > 0 {
 		notifService = notificationService[0]
@@ -29,6 +38,7 @@ func NewProductStockService(db *gorm.DB, stockRepo repositories.ProductStockRepo
 		db:                  db,
 		productStockRepo:    stockRepo,
 		notificationService: notifService,
+		settingsRepo:        settingsRepo,
 	}
 }
 
@@ -37,10 +47,15 @@ func (s *productStockService) WithTx(tx *gorm.DB) ProductStockService {
 	if s.notificationService != nil {
 		notifService = s.notificationService.WithTx(tx)
 	}
+	settingsRepo := s.settingsRepo
+	if settingsRepo != nil {
+		settingsRepo = settingsRepo.WithTx(tx)
+	}
 	return &productStockService{
 		db:                  tx,
 		productStockRepo:    s.productStockRepo.WithTx(tx),
 		notificationService: notifService,
+		settingsRepo:        settingsRepo,
 	}
 }
 
@@ -70,11 +85,19 @@ func (s *productStockService) ApplyMovement(productStock models.ProductStock, mo
 		return fmt.Errorf("stock insuficiente para producto %d", productStock.ProductID)
 	}
 
-	// Trigger automático: alerta cuando el stock llega a 0 o al stock mínimo (<= 5 unidades)
-	if movementType == int(constants.STOCK_MOVEMENT_TYPE_OUT) && stockExist.Quantity <= 5 && s.notificationService != nil {
-		var product models.Product
-		if err := s.db.Select("id, name, sku").First(&product, stockExist.ProductID).Error; err == nil {
-			_ = s.notificationService.CreateStockWarning(product.ID, product.Name, product.Sku, stockExist.Quantity)
+	// Trigger automático: alerta cuando el stock llega a 0 o al umbral configurado.
+	if movementType == int(constants.STOCK_MOVEMENT_TYPE_OUT) && s.notificationService != nil {
+		lowStockThreshold := 5
+		if s.settingsRepo != nil {
+			if settings, err := s.settingsRepo.Find(); err == nil {
+				lowStockThreshold = settings.LowStockThreshold
+			}
+		}
+		if stockExist.Quantity <= lowStockThreshold {
+			var product models.Product
+			if err := s.db.Select("id, name, sku").First(&product, stockExist.ProductID).Error; err == nil {
+				_ = s.notificationService.CreateStockWarning(product.ID, product.Name, product.Sku, stockExist.Quantity)
+			}
 		}
 	}
 

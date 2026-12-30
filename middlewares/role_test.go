@@ -33,6 +33,8 @@ func setupTestRouterWithRoles(roles []string) *gin.Engine {
 	r.DELETE("/api/v1/products/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.DELETE("/api/v1/notifications/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.DELETE("/api/v1/budgets/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/api/v1/settings", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.PUT("/api/v1/settings", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	return r
 }
@@ -120,5 +122,32 @@ func TestRoleMiddleware_UnauthorizedWithoutClaims(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 for missing claims, got %d", w.Code)
+	}
+}
+
+func TestRoleMiddleware_SettingsAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	getRouter := setupTestRouterWithRoles([]string{})
+	getResponse := httptest.NewRecorder()
+	getRouter.ServeHTTP(getResponse, httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil))
+	if getResponse.Code != http.StatusOK {
+		t.Fatalf("expected authenticated user to read settings, got %d", getResponse.Code)
+	}
+
+	userRouter := setupTestRouterWithRoles([]string{"USER"})
+	putResponse := httptest.NewRecorder()
+	userRouter.ServeHTTP(putResponse, httptest.NewRequest(http.MethodPut, "/api/v1/settings", nil))
+	if putResponse.Code != http.StatusForbidden {
+		t.Fatalf("expected USER to be forbidden from updating settings, got %d", putResponse.Code)
+	}
+
+	for _, role := range []string{"ADMIN", "OWNER"} {
+		router := setupTestRouterWithRoles([]string{role})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodPut, "/api/v1/settings", nil))
+		if response.Code != http.StatusOK {
+			t.Errorf("expected %s to update settings, got %d", role, response.Code)
+		}
 	}
 }

@@ -33,14 +33,20 @@ type BudgetService interface {
 }
 
 type budgetService struct {
-	db         *gorm.DB
-	budgetRepo repositories.BudgetRepository
+	db           *gorm.DB
+	budgetRepo   repositories.BudgetRepository
+	settingsRepo repositories.SettingsRepository
 }
 
 func NewBudgetService(db *gorm.DB, budgetRepo repositories.BudgetRepository) BudgetService {
+	return NewBudgetServiceWithSettings(db, budgetRepo, nil)
+}
+
+func NewBudgetServiceWithSettings(db *gorm.DB, budgetRepo repositories.BudgetRepository, settingsRepo repositories.SettingsRepository) BudgetService {
 	return &budgetService{
-		db:         db,
-		budgetRepo: budgetRepo,
+		db:           db,
+		budgetRepo:   budgetRepo,
+		settingsRepo: settingsRepo,
 	}
 }
 
@@ -112,6 +118,12 @@ func (s *budgetService) GeneratePDF(id uint) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	storeSettings := budgetPDFDefaults()
+	if s.settingsRepo != nil {
+		if configured, settingsErr := s.settingsRepo.Find(); settingsErr == nil {
+			storeSettings = configured
+		}
+	}
 
 	cfg := config.NewBuilder().
 		WithPageNumber().
@@ -125,12 +137,12 @@ func (s *budgetService) GeneratePDF(id uint) ([]byte, error) {
 	mrt := maroto.New(cfg)
 	m := maroto.NewMetricsDecorator(mrt)
 
-	err = m.RegisterHeader(getPageHeader())
+	err = m.RegisterHeader(getPageHeader(storeSettings))
 	if err != nil {
 		return nil, fmt.Errorf("error al registrar encabezado del PDF: %w", err)
 	}
 
-	err = m.RegisterFooter(getPageFooter())
+	err = m.RegisterFooter(getPageFooter(storeSettings))
 	if err != nil {
 		return nil, fmt.Errorf("error al registrar pie de página del PDF: %w", err)
 	}
@@ -141,7 +153,7 @@ func (s *budgetService) GeneratePDF(id uint) ([]byte, error) {
 	}
 
 	createdDate := budget.CreatedAt.Format("02/01/2006")
-	validUntil := budget.CreatedAt.AddDate(0, 0, 15).Format("02/01/2006")
+	validUntil := budget.CreatedAt.AddDate(0, 0, storeSettings.BudgetValidityDays).Format("02/01/2006")
 
 	m.AddRows(
 		text.NewRow(10, fmt.Sprintf("Presupuesto #%d", budget.ID), props.Text{
@@ -235,7 +247,18 @@ func renderBudgetItems(items []models.BudgetItem, total float64) []core.Row {
 	return rows
 }
 
-func getPageHeader() core.Row {
+func budgetPDFDefaults() models.StoreSettings {
+	settings := models.DefaultStoreSettings()
+	settings.Phone = "+54 9 2613 37-8438"
+	settings.Address = "Paso de los Andes 902, M5501 Godoy Cruz, Mendoza, Argentina."
+	return settings
+}
+
+func getPageHeader(settings ...models.StoreSettings) core.Row {
+	storeSettings := budgetPDFDefaults()
+	if len(settings) > 0 {
+		storeSettings = settings[0]
+	}
 	var imageCol core.Col
 	if _, err := os.Stat("assets/public/logo.png"); err == nil {
 		imageCol = image.NewFromFileCol(3, "assets/public/logo.png", props.Rect{
@@ -243,44 +266,71 @@ func getPageHeader() core.Row {
 			Percent: 80,
 		})
 	} else {
-		imageCol = text.NewCol(3, "Librería Mariela", props.Text{
+		imageCol = text.NewCol(3, storeSettings.StoreName, props.Text{
 			Size:  12,
 			Style: fontstyle.Bold,
 			Color: getPrimaryColor(),
 		})
 	}
 
+	headerLines := []core.Component{
+		text.New(storeSettings.StoreName, props.Text{
+			Size:  8,
+			Style: fontstyle.Bold,
+			Align: align.Right,
+			Color: getPrimaryColor(),
+		}),
+	}
+	if addr := strings.TrimSpace(storeSettings.Address); addr != "" {
+		headerLines = append(headerLines, text.New(addr, props.Text{
+			Top:   7,
+			Size:  8,
+			Align: align.Right,
+			Color: getPrimaryColor(),
+		}))
+	}
+	if phone := strings.TrimSpace(storeSettings.Phone); phone != "" {
+		headerLines = append(headerLines, text.New("Tel: "+phone, props.Text{
+			Top:   14,
+			Style: fontstyle.BoldItalic,
+			Size:  8,
+			Align: align.Right,
+			Color: getBlueColor(),
+		}))
+	}
+
 	return row.New(20).Add(
 		imageCol,
 		col.New(6),
-		col.New(3).Add(
-			text.New("Paso de los Andes 902, M5501 Godoy Cruz, Mendoza, Argentina.", props.Text{
-				Size:  8,
-				Align: align.Right,
-				Color: getPrimaryColor(),
-			}),
-			text.New("Tel: +54 9 2613 37-8438", props.Text{
-				Top:   12,
-				Style: fontstyle.BoldItalic,
-				Size:  8,
-				Align: align.Right,
-				Color: getBlueColor(),
-			}),
-		),
+		col.New(3).Add(headerLines...),
 	)
 }
 
-func getPageFooter() core.Row {
+func getPageFooter(settings ...models.StoreSettings) core.Row {
+	storeSettings := budgetPDFDefaults()
+	if len(settings) > 0 {
+		storeSettings = settings[0]
+	}
+	footerLines := []core.Component{}
+	if note := strings.TrimSpace(storeSettings.FooterNote); note != "" {
+		footerLines = append(footerLines, text.New(note, props.Text{
+			Top:   5,
+			Size:  8,
+			Align: align.Left,
+			Color: getBlueColor(),
+		}))
+	}
+	if phone := strings.TrimSpace(storeSettings.Phone); phone != "" {
+		footerLines = append(footerLines, text.New("Tel: "+phone, props.Text{
+			Top:   14,
+			Style: fontstyle.BoldItalic,
+			Size:  8,
+			Align: align.Left,
+			Color: getBlueColor(),
+		}))
+	}
 	return row.New(20).Add(
-		col.New(12).Add(
-			text.New("Tel: +54 9 2613 37-8438", props.Text{
-				Top:   14,
-				Style: fontstyle.BoldItalic,
-				Size:  8,
-				Align: align.Left,
-				Color: getBlueColor(),
-			}),
-		),
+		col.New(12).Add(footerLines...),
 	)
 }
 

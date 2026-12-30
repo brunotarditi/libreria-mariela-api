@@ -49,6 +49,14 @@ func (r PurchaseRequest) ToModel() (models.Purchase, error) {
 }
 
 func (r PurchaseRequest) Validate(db *gorm.DB) error {
+	return r.validate(db, false)
+}
+
+func (r PurchaseRequest) ValidateAllowDuplicateProducts(db *gorm.DB) error {
+	return r.validate(db, true)
+}
+
+func (r PurchaseRequest) validate(db *gorm.DB, allowDuplicateProducts bool) error {
 	var supplier models.Supplier
 	if err := db.First(&supplier, r.SupplierID).Error; err != nil {
 		return fmt.Errorf("proveedor con ID %d no encontrado", r.SupplierID)
@@ -59,7 +67,10 @@ func (r PurchaseRequest) Validate(db *gorm.DB) error {
 	seen := make(map[uint]bool)
 	for _, item := range r.Items {
 		if seen[item.ProductID] {
-			return fmt.Errorf("el producto con ID %d está duplicado en la compra", item.ProductID)
+			if !allowDuplicateProducts {
+				return fmt.Errorf("el producto con ID %d está duplicado en la compra", item.ProductID)
+			}
+			continue
 		}
 		seen[item.ProductID] = true
 		productIDs = append(productIDs, item.ProductID)

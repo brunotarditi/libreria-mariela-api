@@ -4,6 +4,7 @@ import (
 	"libreria/app"
 	"libreria/db"
 	"libreria/middlewares"
+	"libreria/utils"
 	"log"
 	"os"
 	"strings"
@@ -15,11 +16,20 @@ import (
 
 func main() {
 
-	// Cargar variables de entorno desde el archivo .env
-	if os.Getenv("ENV") != "production" {
+	// 1) Cargar variables de entorno desde el archivo .env (desarrollo local)
+	if !utils.IsProduction() {
 		if err := godotenv.Load(); err != nil {
 			log.Println("No se pudo cargar .env, probablemente estés en producción")
 		}
+	}
+
+	// 1.1) Sincronizar secretos desde Infisical si están configuradas las credenciales de Machine Identity
+	if err := utils.LoadSecretsFromInfisical(); err != nil {
+		log.Fatalf("Error cargando secretos desde Infisical: %v", err)
+	}
+
+	if utils.IsProduction() {
+		gin.SetMode(gin.ReleaseMode)
 	}
 
 	dbInstance := db.ConnectDB()

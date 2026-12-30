@@ -74,6 +74,9 @@ func AutoMigrate() {
 		&models.Notification{},
 		&models.NotificationUserState{},
 		&models.Budget{},
+		&models.RestockList{},
+		&models.RestockItem{},
+		&models.StoreSettings{},
 	); err != nil {
 		log.Fatalf("Error ejecutando AutoMigrate: %v", err)
 	}

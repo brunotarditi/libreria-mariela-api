@@ -34,17 +34,21 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	notificationRepo := repositories.NewNotificationRepository(app.DB)
 	searchRepo := repositories.NewSearchRepository(app.DB)
 	budgetRepo := repositories.NewBudgetRepository(app.DB)
+	restockRepo := repositories.NewRestockRepository(app.DB)
+	settingsRepo := repositories.NewSettingsRepository(app.DB)
 	// Servicios
 	notificationService := services.NewNotificationService(app.DB, notificationRepo)
 	productService := services.NewProductService(app.DB, productRepo, categoryOps, brandOps)
-	productStockService := services.NewProductStockService(app.DB, productStockRepo, notificationService)
+	productStockService := services.NewProductStockServiceWithSettings(app.DB, productStockRepo, settingsRepo, notificationService)
 	stockMovementService := services.NewStockMovementService(app.DB, stockMovementRepo)
 	purchaseService := services.NewPurchaseService(app.DB, purchaseRepo, priceListRepo, productStockService, stockMovementService)
 	sellService := services.NewSellService(app.DB, sellRepo, productStockRepo, priceListRepo, productStockService, stockMovementService)
 	priceListService := services.NewPriceListService(app.DB, priceListRepo)
 	dashboardService := services.NewDashboardService(app.DB, dashboardRepo, supplierOps, customerdOps, productOps)
-	budgetService := services.NewBudgetService(app.DB, budgetRepo)
+	budgetService := services.NewBudgetServiceWithSettings(app.DB, budgetRepo, settingsRepo)
+	settingsService := services.NewSettingsService(settingsRepo)
 	searchService := services.NewSearchService(app.DB, searchRepo)
+	restockService := services.NewRestockService(app.DB, restockRepo, purchaseService, settingsRepo)
 
 	// Controladores
 	productController := controllers.NewProductController(productService)
@@ -56,6 +60,8 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	authController := controllers.NewAuthController(app.PeakAuthClient, notificationService)
 	notificationController := controllers.NewNotificationController(notificationService)
 	searchController := controllers.NewSearchController(searchService)
+	restockController := controllers.NewRestockController(restockService)
+	settingsController := controllers.NewSettingsController(settingsService)
 
 	router := r.Group("/api/v1")
 
@@ -182,6 +188,24 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 			budgets.DELETE("/:id", budgetController.Delete)
 			budgets.GET("/:id/pdf", budgetController.GetBudgetPDF)
 			budgets.GET("/:id/export", budgetController.GetBudgetPDF)
+		}
+
+		restockLists := private.Group("/restock-lists")
+		{
+			restockLists.GET("", restockController.GetAll)
+			restockLists.GET("/low-stock", restockController.GetLowStock)
+			restockLists.GET("/:id", restockController.GetByID)
+			restockLists.POST("", restockController.Create)
+			restockLists.PUT("/:id", restockController.Update)
+			restockLists.PATCH("/:id/items/:item_id/toggle", restockController.ToggleItem)
+			restockLists.POST("/:id/convert-to-purchase", restockController.ConvertToPurchase)
+			restockLists.DELETE("/:id", restockController.Delete)
+		}
+
+		settings := private.Group("/settings")
+		{
+			settings.GET("", settingsController.Get)
+			settings.PUT("", settingsController.Update)
 		}
 
 		notifications := private.Group("/notifications")

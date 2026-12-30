@@ -32,9 +32,11 @@ El sistema administra catálogo de productos, control de stock automatizado, reg
   - [Categorías y Marcas](#categorías-y-marcas)
   - [Clientes y Proveedores](#clientes-y-proveedores)
   - [Compras](#compras)
+  - [Listas de reposición](#listas-de-reposición)
   - [Ventas](#ventas)
   - [Stock y Movimientos](#stock-y-movimientos)
   - [Listas de Precios](#listas-de-precios)
+  - [Configuración del negocio](#configuración-del-negocio)
   - [Presupuestos (Budgets)](#presupuestos-budgets)
 - [Lógica de Negocio Destacada](#-lógica-de-negocio-destacada)
 - [Licencia](#-licencia)
@@ -362,6 +364,35 @@ El prefijo global de la API es `/api/v1`.
 
 ---
 
+### Listas de reposición
+
+| Método | Endpoint | Descripción |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/restock-lists?status=` | Lista pedidos; `status` opcionalmente acepta `open` o `completed`. |
+| `GET` | `/api/v1/restock-lists/low-stock` | Devuelve productos con stock igual o menor a 5. |
+| `GET` | `/api/v1/restock-lists/:id` | Obtiene una lista con proveedor, ítems y productos. |
+| `POST` | `/api/v1/restock-lists` | Crea una lista con productos del catálogo o nombres personalizados. |
+| `PUT` | `/api/v1/restock-lists/:id` | Actualiza la cabecera y reemplaza los ítems de la lista. |
+| `PATCH` | `/api/v1/restock-lists/:id/items/:item_id/toggle` | Actualiza el estado comprado y opcionalmente cantidad/costo real. |
+| `POST` | `/api/v1/restock-lists/:id/convert-to-purchase` | Convierte ítems marcados válidos en una compra, suma stock y completa la lista. |
+| `DELETE` | `/api/v1/restock-lists/:id` | Elimina la lista y sus ítems. |
+
+**Body de ejemplo para crear una lista:**
+```json
+{
+  "title": "Pedido de librería",
+  "supplier_id": 2,
+  "items": [
+    { "product_id": 1, "quantity": 5, "estimated_cost": 1200.0 },
+    { "custom_name": "Bolsas de regalo", "quantity": 10, "estimated_cost": 150.0 }
+  ]
+}
+```
+
+Para convertir una lista sin proveedor asociado, enviar `supplier_id` en la solicitud. `payment_method` toma `"cash"` por defecto. Los ítems personalizados se omiten de la compra y su cantidad se informa en `skipped_custom_items_count`.
+
+---
+
 ### Ventas
 
 | Método | Endpoint | Descripción |
@@ -434,6 +465,17 @@ Cada publicación conserva el historial. Para ventas y presupuestos se toma el r
   ]
 }
 ```
+
+---
+
+### Configuración del negocio
+
+| Método | Endpoint | Descripción |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/settings` | Obtiene la configuración del negocio; inicializa los valores por defecto si aún no existe. |
+| `PUT` | `/api/v1/settings` | Actualiza la configuración. Requiere rol `ADMIN` u `OWNER`. |
+
+El umbral de stock configura las alertas automáticas; los días de validez y los datos comerciales se usan en los PDFs de presupuestos.
 
 ---
 

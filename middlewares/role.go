@@ -28,14 +28,24 @@ func RoleMiddleware() gin.HandlerFunc {
 
 		// GET requiere READ, USER, WRITE o ADMIN
 		if c.Request.Method == http.MethodGet {
-			if !hasRole("READ") && !hasRole("USER") && !hasRole("WRITE") && !hasRole("ADMIN") {
+			if c.FullPath() != "/api/v1/settings" &&
+				!hasRole("READ") && !hasRole("USER") && !hasRole("WRITE") && !hasRole("ADMIN") {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de lectura (READ) requeridos"})
 				return
 			}
 		}
 
-		// POST/PUT/PATCH requiere WRITE, USER o ADMIN
-		if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
+		if c.Request.Method == http.MethodPut && c.FullPath() == "/api/v1/settings" {
+			if !hasRole("ADMIN") {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de administrador (ADMIN) requeridos"})
+				return
+			}
+		}
+
+		// POST/PUT/PATCH requiere WRITE, USER o ADMIN, excepto el PUT administrativo de configuración.
+		if c.Request.Method == http.MethodPost ||
+			(c.Request.Method == http.MethodPut && c.FullPath() != "/api/v1/settings") ||
+			c.Request.Method == http.MethodPatch {
 			if !hasRole("WRITE") && !hasRole("USER") && !hasRole("ADMIN") {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de escritura (WRITE) requeridos"})
 				return
@@ -45,7 +55,7 @@ func RoleMiddleware() gin.HandlerFunc {
 		// DELETE requiere ADMIN u OWNER (se permite WRITE o USER para gestionar notificaciones propias y presupuestos)
 		if c.Request.Method == http.MethodDelete {
 			if c.FullPath() == "/api/v1/notifications" || c.FullPath() == "/api/v1/notifications/:id" ||
-				c.FullPath() == "/api/v1/budgets/:id" {
+				c.FullPath() == "/api/v1/budgets/:id" || c.FullPath() == "/api/v1/restock-lists/:id" {
 				if !hasRole("WRITE") && !hasRole("USER") && !hasRole("ADMIN") {
 					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de escritura (WRITE) requeridos"})
 					return
