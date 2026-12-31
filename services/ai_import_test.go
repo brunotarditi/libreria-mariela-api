@@ -88,6 +88,19 @@ func TestAzureOpenAIClientSendsChatCompletionAndEnforcesDailyLimit(t *testing.T)
 		if payload.MaxTokens != 8192 || payload.ResponseFormat.Type != "json_object" || len(payload.Messages) != 2 {
 			t.Errorf("unexpected AI request payload: %+v", payload)
 		}
+		if len(payload.Messages) == 2 {
+			var parts []struct {
+				Type     string `json:"type"`
+				ImageURL struct {
+					URL string `json:"url"`
+				} `json:"image_url"`
+			}
+			if err := json.Unmarshal(payload.Messages[1].Content, &parts); err != nil {
+				t.Errorf("expected multimodal user content: %v", err)
+			} else if len(parts) != 2 || parts[1].Type != "image_url" || parts[1].ImageURL.URL != "data:image/png;base64,YWJj" {
+				t.Errorf("unexpected image content: %+v", parts)
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"items\":[]}"}}]}`))
 	}))
@@ -100,16 +113,17 @@ func TestAzureOpenAIClientSendsChatCompletionAndEnforcesDailyLimit(t *testing.T)
 		DailyLimit: 1,
 		Now:        func() time.Time { return now },
 	})
-	if _, err := client.Analyze(context.Background(), "prompt", AIContent{Text: "tabla"}); err != nil {
+	imageContent := AIContent{Text: "tabla", ImageURL: "data:image/png;base64,YWJj"}
+	if _, err := client.Analyze(context.Background(), "prompt", imageContent); err != nil {
 		t.Fatalf("first request failed: %v", err)
 	}
-	_, err := client.Analyze(context.Background(), "prompt", AIContent{Text: "tabla"})
+	_, err := client.Analyze(context.Background(), "prompt", imageContent)
 	var clientError *AIClientError
 	if !errors.As(err, &clientError) || clientError.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 after daily limit, got %v", err)
 	}
 	now = now.Add(2 * time.Minute)
-	if _, err := client.Analyze(context.Background(), "prompt", AIContent{Text: "tabla"}); err != nil {
+	if _, err := client.Analyze(context.Background(), "prompt", imageContent); err != nil {
 		t.Fatalf("expected daily limit reset at UTC date change, got %v", err)
 	}
 	mu.Lock()
