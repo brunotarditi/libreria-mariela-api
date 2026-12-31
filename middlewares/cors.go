@@ -20,6 +20,7 @@ func CORSMiddleware(allowedOrigins []string) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, PATCH, DELETE")
 			c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
 			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Access-Control-Max-Age", "86400")
 		}
 
 		if c.Request.Method == "OPTIONS" {

@@ -49,6 +49,8 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	settingsService := services.NewSettingsService(settingsRepo)
 	searchService := services.NewSearchService(app.DB, searchRepo)
 	restockService := services.NewRestockService(app.DB, restockRepo, purchaseService, settingsRepo)
+	aiProvider := services.NewAzureOpenAIClientFromEnv()
+	aiImportService := services.NewAIImportService(app.DB, aiProvider, settingsService, priceListService)
 
 	// Controladores
 	productController := controllers.NewProductController(productService)
@@ -62,6 +64,7 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 	searchController := controllers.NewSearchController(searchService)
 	restockController := controllers.NewRestockController(restockService)
 	settingsController := controllers.NewSettingsController(settingsService)
+	aiImportController := controllers.NewAIImportController(aiImportService)
 
 	router := r.Group("/api/v1")
 
@@ -129,6 +132,8 @@ func SetupRoutes(r *gin.Engine, app *app.App) {
 		}
 		products := private.Group("/products")
 		{
+			products.POST("/ai-parse", aiImportController.Parse)
+			products.POST("/ai-commit", aiImportController.Commit)
 			products.GET("/:id", common.GetByID(productOps))
 			products.GET("", productController.FindAllWithCategoriesAndBrands())
 			products.GET("/export", productController.GetExport())

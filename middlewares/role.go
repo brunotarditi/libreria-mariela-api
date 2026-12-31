@@ -26,6 +26,12 @@ func RoleMiddleware() gin.HandlerFunc {
 			return false
 		}
 
+		if (c.FullPath() == "/api/v1/products/ai-parse" || c.FullPath() == "/api/v1/products/ai-commit") &&
+			!hasRole("ADMIN") {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Permisos de administrador (ADMIN) requeridos"})
+			return
+		}
+
 		// GET requiere READ, USER, WRITE o ADMIN
 		if c.Request.Method == http.MethodGet {
 			if c.FullPath() != "/api/v1/settings" &&
