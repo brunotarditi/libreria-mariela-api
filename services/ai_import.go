@@ -91,8 +91,8 @@ func (s *aiImportService) Parse(ctx context.Context, filename string, data []byt
 	}
 	margin := 30.0
 	if requestedMargin != nil {
-		if *requestedMargin < 0 || *requestedMargin > 100 || math.IsNaN(*requestedMargin) || math.IsInf(*requestedMargin, 0) {
-			return AIParseResponse{}, fmt.Errorf("default_margin debe estar entre 0 y 100")
+		if *requestedMargin < 0 || *requestedMargin > 999.99 || math.IsNaN(*requestedMargin) || math.IsInf(*requestedMargin, 0) {
+			return AIParseResponse{}, fmt.Errorf("default_margin debe estar entre 0 y 999.99")
 		}
 		margin = *requestedMargin
 	} else if s.settings != nil {
@@ -110,7 +110,7 @@ func (s *aiImportService) Parse(ctx context.Context, filename string, data []byt
 	if err := s.db.Select("id, name").Find(&categories).Error; err != nil {
 		return AIParseResponse{}, fmt.Errorf("no se pudieron cargar las categorías: %w", err)
 	}
-	if err := s.db.Select("id, name, code, sku").Find(&products).Error; err != nil {
+	if err := s.db.Select("id, name, code, sku, profit_margin").Find(&products).Error; err != nil {
 		return AIParseResponse{}, fmt.Errorf("no se pudieron cargar los productos: %w", err)
 	}
 

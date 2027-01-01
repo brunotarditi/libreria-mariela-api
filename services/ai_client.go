@@ -166,9 +166,9 @@ func NormalizeAzureOpenAIEndpoint(endpoint, deployment, apiVersion string) (stri
 
 	path := strings.TrimRight(parsed.Path, "/")
 	if !strings.Contains(path, "/openai/deployments/") {
-		path = path + "/openai/deployments/" + url.PathEscape(deployment) + "/chat/completions"
+		path = "/openai/deployments/" + url.PathEscape(deployment) + "/chat/completions"
 	} else if !strings.HasSuffix(path, "/chat/completions") {
-		path = strings.TrimRight(path, "/") + "/chat/completions"
+		path = path + "/chat/completions"
 	}
 	parsed.Path = path
 	parsed.RawPath = ""
