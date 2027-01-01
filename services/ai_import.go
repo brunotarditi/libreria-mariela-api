@@ -221,7 +221,34 @@ func (s *aiImportService) Commit(request requests.AICommitRequest) (AICommitResu
 				}
 				result.UpdatedPrices++
 			case "create":
-				code := strings.TrimSpace(item.Code)
+				cleanName := truncateRunes(strings.TrimSpace(item.Name), 65)
+				rawCode := truncateRunes(strings.TrimSpace(item.Code), 20)
+
+				// Idempotencia: si ya existe un producto con el mismo código o nombre (incluso duplicado dentro del mismo archivo), actualizar su precio en lugar de duplicar.
+				var existing models.Product
+				var findErr error
+				if rawCode != "" {
+					findErr = tx.Where("LOWER(code) = ? OR LOWER(name) = ?", strings.ToLower(rawCode), strings.ToLower(cleanName)).First(&existing).Error
+				} else {
+					findErr = tx.Where("LOWER(name) = ?", strings.ToLower(cleanName)).First(&existing).Error
+				}
+				if findErr == nil {
+					if item.SalePrice > 0 || item.Cost > 0 {
+						if !canSetPrice {
+							return errors.New("el servicio de precios no permite actualización transaccional")
+						}
+						if _, err := priceService.SetPriceInTransaction(tx, existing.ID, item.Cost, item.SalePrice, time.Now()); err != nil {
+							return err
+						}
+					}
+					result.UpdatedPrices++
+					continue
+				}
+				if !errors.Is(findErr, gorm.ErrRecordNotFound) {
+					return findErr
+				}
+
+				code := rawCode
 				if code == "" {
 					var err error
 					code, err = generateUniqueProductCode(tx)
@@ -230,7 +257,7 @@ func (s *aiImportService) Commit(request requests.AICommitRequest) (AICommitResu
 					}
 				}
 				product := models.Product{
-					Name:         truncateRunes(strings.TrimSpace(item.Name), 65),
+					Name:         cleanName,
 					Code:         truncateRunes(code, 20),
 					Sku:          truncateRunes(strings.TrimSpace(item.Sku), 20),
 					Description:  truncateRunes(strings.TrimSpace(item.Description), 150),

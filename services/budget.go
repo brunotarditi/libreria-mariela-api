@@ -161,26 +161,26 @@ func (s *budgetService) GeneratePDF(id uint) ([]byte, error) {
 		return nil, fmt.Errorf("error al registrar pie de página del PDF: %w", err)
 	}
 
-	description := budget.Description
-	if strings.TrimSpace(description) == "" {
-		description = "Sin descripción"
-	}
-
 	createdDate := budget.CreatedAt.Format("02/01/2006")
 	validUntil := budget.CreatedAt.AddDate(0, 0, storeSettings.BudgetValidityDays).Format("02/01/2006")
 
-	m.AddRows(
-		text.NewRow(10, fmt.Sprintf("Presupuesto #%d", budget.ID), props.Text{
+	metaRows := []core.Row{
+		text.NewRow(10, "Presupuesto", props.Text{
 			Top:   3,
 			Style: fontstyle.Bold,
 			Align: align.Center,
 			Size:  14,
 		}),
-		text.NewRow(10, fmt.Sprintf("Cliente: %s", budget.ClientName), props.Text{Align: align.Left}),
-		text.NewRow(10, fmt.Sprintf("Descripción: %s", description), props.Text{Align: align.Left}),
-		text.NewRow(10, fmt.Sprintf("Fecha: %s", createdDate), props.Text{Align: align.Left}),
+		text.NewRow(8, fmt.Sprintf("Cliente: %s", budget.ClientName), props.Text{Align: align.Left}),
+	}
+	if desc := strings.TrimSpace(budget.Description); desc != "" {
+		metaRows = append(metaRows, text.NewRow(8, fmt.Sprintf("Descripción: %s", desc), props.Text{Align: align.Left}))
+	}
+	metaRows = append(metaRows,
+		text.NewRow(8, fmt.Sprintf("Fecha: %s", createdDate), props.Text{Align: align.Left}),
 		text.NewRow(10, fmt.Sprintf("Válido hasta: %s", validUntil), props.Text{Align: align.Left}),
 	)
+	m.AddRows(metaRows...)
 
 	m.AddRow(7,
 		text.NewCol(3, "Lista de productos", props.Text{
@@ -304,7 +304,7 @@ func getPageHeader(settings ...models.StoreSettings) core.Row {
 		}))
 	}
 	if phone := strings.TrimSpace(storeSettings.Phone); phone != "" {
-		headerLines = append(headerLines, text.New("Tel: "+phone, props.Text{
+		headerLines = append(headerLines, text.New("Teléfono: "+phone, props.Text{
 			Top:   15,
 			Style: fontstyle.BoldItalic,
 			Size:  8,
@@ -335,7 +335,7 @@ func getPageFooter(settings ...models.StoreSettings) core.Row {
 		}))
 	}
 	if phone := strings.TrimSpace(storeSettings.Phone); phone != "" {
-		footerLines = append(footerLines, text.New("Tel: "+phone, props.Text{
+		footerLines = append(footerLines, text.New("Teléfono: "+phone, props.Text{
 			Top:   14,
 			Style: fontstyle.BoldItalic,
 			Size:  8,
