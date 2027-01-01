@@ -305,13 +305,14 @@ func (s *productService) ImportFromExcel(reader io.Reader) (err error) {
 			continue
 		}
 
-		if profitMargin < 0 || profitMargin > 100 {
-			errors = append(errors, fmt.Sprintf("Fila %d: Margen de ganancia debe estar entre 0 y 100", rowNum))
+		if profitMargin < 0 || profitMargin > 999.99 {
+			errors = append(errors, fmt.Sprintf("Fila %d: Margen de ganancia debe estar entre 0 y 999.99", rowNum))
 			continue
 		}
 
-		if exists, err := s.productRepo.ExistsByCodeAndName(code, name); err != nil || exists {
-			errors = append(errors, fmt.Sprintf("Fila %d: Producto con código '%s' y nombre '%s' ya existe", rowNum, code, name))
+		var existingCount int64
+		if err := s.db.Model(&models.Product{}).Where("LOWER(code) = ?", strings.ToLower(code)).Count(&existingCount).Error; err != nil || existingCount > 0 {
+			errors = append(errors, fmt.Sprintf("Fila %d: Ya existe un producto con el código '%s'", rowNum, code))
 			continue
 		}
 		if sku != "" {
