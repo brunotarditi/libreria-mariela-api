@@ -121,7 +121,21 @@ func (s *budgetService) GeneratePDF(id uint) ([]byte, error) {
 	storeSettings := budgetPDFDefaults()
 	if s.settingsRepo != nil {
 		if configured, settingsErr := s.settingsRepo.Find(); settingsErr == nil {
-			storeSettings = configured
+			if strings.TrimSpace(configured.StoreName) != "" {
+				storeSettings.StoreName = configured.StoreName
+			}
+			if strings.TrimSpace(configured.Phone) != "" {
+				storeSettings.Phone = configured.Phone
+			}
+			if strings.TrimSpace(configured.Address) != "" {
+				storeSettings.Address = configured.Address
+			}
+			if configured.BudgetValidityDays > 0 {
+				storeSettings.BudgetValidityDays = configured.BudgetValidityDays
+			}
+			if strings.TrimSpace(configured.FooterNote) != "" {
+				storeSettings.FooterNote = configured.FooterNote
+			}
 		}
 	}
 
@@ -228,18 +242,18 @@ func renderBudgetItems(items []models.BudgetItem, total float64) []core.Row {
 		finalTotal = calculatedTotal
 	}
 
-	rows = append(rows, row.New(20).Add(
-		col.New(6),
-		text.NewCol(2, "Total:", props.Text{
-			Top:   5,
+	rows = append(rows, row.New(14).Add(
+		col.New(7),
+		text.NewCol(3, "Total:", props.Text{
+			Top:   4,
 			Style: fontstyle.Bold,
-			Size:  8,
+			Size:  9,
 			Align: align.Right,
 		}),
-		text.NewCol(4, formatCurrency(finalTotal), props.Text{
-			Top:   5,
+		text.NewCol(2, formatCurrency(finalTotal), props.Text{
+			Top:   4,
 			Style: fontstyle.Bold,
-			Size:  8,
+			Size:  9,
 			Align: align.Center,
 		}),
 	))
@@ -283,7 +297,7 @@ func getPageHeader(settings ...models.StoreSettings) core.Row {
 	}
 	if addr := strings.TrimSpace(storeSettings.Address); addr != "" {
 		headerLines = append(headerLines, text.New(addr, props.Text{
-			Top:   7,
+			Top:   6,
 			Size:  8,
 			Align: align.Right,
 			Color: getPrimaryColor(),
@@ -291,7 +305,7 @@ func getPageHeader(settings ...models.StoreSettings) core.Row {
 	}
 	if phone := strings.TrimSpace(storeSettings.Phone); phone != "" {
 		headerLines = append(headerLines, text.New("Tel: "+phone, props.Text{
-			Top:   14,
+			Top:   15,
 			Style: fontstyle.BoldItalic,
 			Size:  8,
 			Align: align.Right,
@@ -299,10 +313,10 @@ func getPageHeader(settings ...models.StoreSettings) core.Row {
 		}))
 	}
 
-	return row.New(20).Add(
+	return row.New(24).Add(
 		imageCol,
-		col.New(6),
-		col.New(3).Add(headerLines...),
+		col.New(3),
+		col.New(6).Add(headerLines...),
 	)
 }
 
