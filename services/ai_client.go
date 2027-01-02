@@ -20,6 +20,7 @@ const (
 	defaultAzureDeployment = "gpt-4.1-mini"
 	defaultAzureAPIVersion = "2025-01-01-preview"
 	defaultAIDailyLimit    = 30
+	defaultAIMaxTokens     = 8192
 )
 
 type AIContent struct {
@@ -27,8 +28,47 @@ type AIContent struct {
 	ImageURL string
 }
 
+// AIResponseSchema defines a strict JSON Schema for Structured Outputs.
+type AIResponseSchema struct {
+	Name        string
+	Description string
+	Schema      json.RawMessage
+	Strict      bool
+}
+
+// AITool defines a callable tool/function declaration for future agentic flows.
+type AITool struct {
+	Name        string
+	Description string
+	Parameters  json.RawMessage
+	Strict      bool
+}
+
+// AIToolCall represents a function call returned by the model.
+type AIToolCall struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+type AICompletionRequest struct {
+	SystemPrompt   string
+	UserContent    AIContent
+	ResponseSchema *AIResponseSchema
+	Tools          []AITool
+	MaxTokens      int
+	Temperature    *float64
+}
+
+type AICompletionResponse struct {
+	Content   []byte
+	ToolCalls []AIToolCall
+	Refusal   string
+}
+
 type AIProvider interface {
-	Analyze(ctx context.Context, prompt string, content AIContent) ([]byte, error)
+	Complete(ctx context.Context, request AICompletionRequest) (AICompletionResponse, error)
+	Configured() bool
 }
 
 type AIClientError struct {
@@ -178,13 +218,13 @@ func NormalizeAzureOpenAIEndpoint(endpoint, deployment, apiVersion string) (stri
 	return parsed.String(), nil
 }
 
-func (c *azureOpenAIClient) Analyze(ctx context.Context, prompt string, content AIContent) ([]byte, error) {
-	if c.configErr != nil || c.endpoint == "" || c.apiKey == "" {
-		return nil, &AIClientError{StatusCode: http.StatusServiceUnavailable, Message: "El asistente IA no está configurado"}
+func (c *azureOpenAIClient) Complete(ctx context.Context, req AICompletionRequest) (AICompletionResponse, error) {
+	if !c.Configured() {
+		return AICompletionResponse{}, &AIClientError{StatusCode: http.StatusServiceUnavailable, Message: "El asistente IA no está configurado"}
 	}
 
 	if !c.limiter.Allow() {
-		return nil, &AIClientError{StatusCode: http.StatusTooManyRequests, Message: "Se alcanzó el límite diario de análisis IA"}
+		return AICompletionResponse{}, &AIClientError{StatusCode: http.StatusTooManyRequests, Message: "Se alcanzó el límite diario de análisis IA"}
 	}
 
 	type imageURL struct {
@@ -199,64 +239,149 @@ func (c *azureOpenAIClient) Analyze(ctx context.Context, prompt string, content 
 		Role    string      `json:"role"`
 		Content interface{} `json:"content"`
 	}
+	type jsonSchemaFormat struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description,omitempty"`
+		Schema      json.RawMessage `json:"schema"`
+		Strict      bool            `json:"strict"`
+	}
+	type responseFormat struct {
+		Type       string            `json:"type"`
+		JSONSchema *jsonSchemaFormat `json:"json_schema,omitempty"`
+	}
+	type toolFunction struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description,omitempty"`
+		Parameters  json.RawMessage `json:"parameters,omitempty"`
+		Strict      bool            `json:"strict,omitempty"`
+	}
+	type toolPayload struct {
+		Type     string       `json:"type"`
+		Function toolFunction `json:"function"`
+	}
 
-	userContent := content.Text
-	var messageContent interface{} = userContent
-	if content.ImageURL != "" {
+	var messageContent interface{} = req.UserContent.Text
+	if req.UserContent.ImageURL != "" {
 		messageContent = []contentPart{
-			{Type: "text", Text: userContent},
-			{Type: "image_url", ImageURL: &imageURL{URL: content.ImageURL}},
+			{Type: "text", Text: req.UserContent.Text},
+			{Type: "image_url", ImageURL: &imageURL{URL: req.UserContent.ImageURL}},
 		}
 	}
-	payload := struct {
-		Messages       []chatMessage `json:"messages"`
-		MaxTokens      int           `json:"max_tokens"`
-		ResponseFormat struct {
-			Type string `json:"type"`
-		} `json:"response_format"`
-	}{
-		Messages:  []chatMessage{{Role: "system", Content: prompt}, {Role: "user", Content: messageContent}},
-		MaxTokens: 8192,
+
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = defaultAIMaxTokens
 	}
-	payload.ResponseFormat.Type = "json_object"
+
+	var format responseFormat
+	if req.ResponseSchema != nil && len(req.ResponseSchema.Schema) > 0 {
+		format = responseFormat{
+			Type: "json_schema",
+			JSONSchema: &jsonSchemaFormat{
+				Name:        req.ResponseSchema.Name,
+				Description: req.ResponseSchema.Description,
+				Schema:      req.ResponseSchema.Schema,
+				Strict:      req.ResponseSchema.Strict,
+			},
+		}
+	} else {
+		format = responseFormat{Type: "json_object"}
+	}
+
+	var tools []toolPayload
+	for _, tool := range req.Tools {
+		tools = append(tools, toolPayload{
+			Type: "function",
+			Function: toolFunction{
+				Name:        tool.Name,
+				Description: tool.Description,
+				Parameters:  tool.Parameters,
+				Strict:      tool.Strict,
+			},
+		})
+	}
+
+	payload := struct {
+		Messages       []chatMessage  `json:"messages"`
+		MaxTokens      int            `json:"max_tokens"`
+		Temperature    *float64       `json:"temperature,omitempty"`
+		ResponseFormat responseFormat `json:"response_format"`
+		Tools          []toolPayload  `json:"tools,omitempty"`
+	}{
+		Messages: []chatMessage{
+			{Role: "system", Content: req.SystemPrompt},
+			{Role: "user", Content: messageContent},
+		},
+		MaxTokens:      maxTokens,
+		Temperature:    req.Temperature,
+		ResponseFormat: format,
+		Tools:          tools,
+	}
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, err
+		return AICompletionResponse{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return AICompletionResponse{}, err
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("api-key", c.apiKey)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("api-key", c.apiKey)
 
-	response, err := c.client.Do(request)
+	response, err := c.client.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("error comunicándose con Azure OpenAI: %w", err)
+		return AICompletionResponse{}, fmt.Errorf("error comunicándose con Azure OpenAI: %w", err)
 	}
 	defer response.Body.Close()
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 	if err != nil {
-		return nil, fmt.Errorf("error leyendo respuesta de Azure OpenAI: %w", err)
+		return AICompletionResponse{}, fmt.Errorf("error leyendo respuesta de Azure OpenAI: %w", err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("Azure OpenAI respondió %d: %s", response.StatusCode, strings.TrimSpace(string(responseBody)))
+		return AICompletionResponse{}, fmt.Errorf("Azure OpenAI respondió %d: %s", response.StatusCode, strings.TrimSpace(string(responseBody)))
 	}
+
 	var result struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				Refusal   string `json:"refusal"`
+				ToolCalls []struct {
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return nil, fmt.Errorf("respuesta inválida de Azure OpenAI: %w", err)
+		return AICompletionResponse{}, fmt.Errorf("respuesta inválida de Azure OpenAI: %w", err)
 	}
-	if len(result.Choices) == 0 || strings.TrimSpace(result.Choices[0].Message.Content) == "" {
-		return nil, errors.New("Azure OpenAI no devolvió contenido")
+	if len(result.Choices) == 0 {
+		return AICompletionResponse{}, errors.New("Azure OpenAI no devolvió contenido")
 	}
-	return []byte(result.Choices[0].Message.Content), nil
+
+	message := result.Choices[0].Message
+	out := AICompletionResponse{
+		Refusal: strings.TrimSpace(message.Refusal),
+	}
+	for _, tc := range message.ToolCalls {
+		out.ToolCalls = append(out.ToolCalls, AIToolCall{
+			ID:        tc.ID,
+			Name:      tc.Function.Name,
+			Arguments: json.RawMessage(tc.Function.Arguments),
+		})
+	}
+	if strings.TrimSpace(message.Content) != "" {
+		out.Content = []byte(message.Content)
+	}
+	if len(out.Content) == 0 && len(out.ToolCalls) == 0 && out.Refusal == "" {
+		return AICompletionResponse{}, errors.New("Azure OpenAI no devolvió contenido")
+	}
+	return out, nil
 }
 
 func (c *azureOpenAIClient) Configured() bool {

@@ -56,6 +56,14 @@ func (c *AIImportController) Parse(ctx *gin.Context) {
 		defaultMargin = &parsed
 	}
 
+	options := services.AIParseOptions{
+		DefaultMargin: defaultMargin,
+		Mode:          ctx.PostForm("mode"),
+		Keywords:      ctx.PostForm("keywords"),
+		PageRange:     ctx.PostForm("page_range"),
+		UserHint:      ctx.PostForm("user_hint"),
+	}
+
 	file, err := fileHeader.Open()
 	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": "No se pudo abrir el archivo"})
@@ -72,7 +80,7 @@ func (c *AIImportController) Parse(ctx *gin.Context) {
 		return
 	}
 
-	response, err := c.service.Parse(ctx.Request.Context(), fileHeader.Filename, data, defaultMargin)
+	response, err := c.service.Parse(ctx.Request.Context(), fileHeader.Filename, data, options)
 	if err != nil {
 		writeAIImportError(ctx, err)
 		return

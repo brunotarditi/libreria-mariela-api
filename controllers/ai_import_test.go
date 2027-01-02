@@ -19,11 +19,11 @@ type mockAIImportService struct {
 	commitErr error
 }
 
-func (m *mockAIImportService) Parse(_ context.Context, _ string, _ []byte, _ *float64) (services.AIParseResponse, error) {
+func (m *mockAIImportService) Parse(_ context.Context, _ string, _ []byte, _ services.AIParseOptions) (services.AIParseResponse, error) {
 	if m.parseErr != nil {
 		return services.AIParseResponse{}, m.parseErr
 	}
-	return services.AIParseResponse{SourceType: "csv", Items: []services.AIParseItem{}}, nil
+	return services.AIParseResponse{SourceType: "csv", Mode: services.AIImportModeFull, Items: []services.AIParseItem{}}, nil
 }
 
 func (m *mockAIImportService) Commit(request requests.AICommitRequest) (services.AICommitResult, error) {
