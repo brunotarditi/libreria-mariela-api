@@ -141,6 +141,11 @@ En producción `DB_SSLMODE` es obligatorio y no puede ser `disable`. Se recomien
 | `PEAK_AUTH_URL` | URL base del servidor de autenticación Peak Auth | `http://localhost:9009` |
 | `PEAK_AUTH_CLIENT_ID` | Identificador de cliente registrado en Peak Auth | `libreria-mariela` |
 | `PEAK_AUTH_CLIENT_SECRET` | Secreto de cliente OAuth registrado en Peak Auth | `tu_client_secret` |
+| `AZURE_OPENAI_ENDPOINT` | URL base del recurso Azure OpenAI o URI completa de Chat Completions | Vacío (asistente IA deshabilitado) |
+| `AZURE_OPENAI_API_KEY` | Clave de Azure OpenAI | Vacío (asistente IA deshabilitado) |
+| `AZURE_OPENAI_DEPLOYMENT` | Deployment de Chat Completions | `gpt-4.1-mini` |
+| `AZURE_OPENAI_API_VERSION` | Versión de API de Azure OpenAI | `2025-01-01-preview` |
+| `AI_DAILY_LIMIT` | Máximo de análisis IA por día (UTC) | `30` |
 
 ---
 
@@ -269,6 +274,8 @@ El prefijo global de la API es `/api/v1`.
 | `POST` | `/api/v1/products/bulk-delete` | Eliminación en lote por IDs (`{"ids": [1, 2, 5]}`). |
 | `GET` | `/api/v1/products/export` | Descarga el catálogo de productos en formato Excel (`.xlsx`). |
 | `POST` | `/api/v1/products/import` | Importa productos masivamente desde un archivo Excel (`multipart/form-data`, campo `file`). |
+| `POST` | `/api/v1/products/ai-parse` | Analiza un CSV, Excel, imagen o PDF y propone productos/precios; requiere `ADMIN` u `OWNER`. |
+| `POST` | `/api/v1/products/ai-commit` | Confirma productos y precios propuestos en una transacción; requiere `ADMIN` u `OWNER`. |
 
 **Body de creación de producto:**
 ```json

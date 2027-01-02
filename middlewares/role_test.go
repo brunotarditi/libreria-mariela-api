@@ -35,6 +35,8 @@ func setupTestRouterWithRoles(roles []string) *gin.Engine {
 	r.DELETE("/api/v1/budgets/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.GET("/api/v1/settings", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.PUT("/api/v1/settings", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.POST("/api/v1/products/ai-parse", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.POST("/api/v1/products/ai-commit", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	return r
 }
@@ -148,6 +150,28 @@ func TestRoleMiddleware_SettingsAccess(t *testing.T) {
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodPut, "/api/v1/settings", nil))
 		if response.Code != http.StatusOK {
 			t.Errorf("expected %s to update settings, got %d", role, response.Code)
+		}
+	}
+}
+
+func TestRoleMiddleware_AIProductImportRequiresAdminOrOwner(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, role := range []string{"ADMIN", "OWNER"} {
+		router := setupTestRouterWithRoles([]string{role})
+		for _, path := range []string{"/api/v1/products/ai-parse", "/api/v1/products/ai-commit"} {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+			if response.Code != http.StatusOK {
+				t.Errorf("%s should access %s, got %d", role, path, response.Code)
+			}
+		}
+	}
+	for _, role := range []string{"USER", "WRITE", "READ"} {
+		router := setupTestRouterWithRoles([]string{role})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/products/ai-parse", nil))
+		if response.Code != http.StatusForbidden {
+			t.Errorf("%s should not access AI import, got %d", role, response.Code)
 		}
 	}
 }

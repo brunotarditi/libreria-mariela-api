@@ -18,6 +18,10 @@ type PriceListService interface {
 	GetAllCurrent() ([]models.PriceList, error)
 }
 
+type TransactionalPriceListService interface {
+	SetPriceInTransaction(tx *gorm.DB, productID uint, cost, price float64, effectiveAt time.Time) (models.PriceList, error)
+}
+
 type priceListService struct {
 	db            *gorm.DB
 	priceListRepo repositories.PriceListRepository
@@ -88,6 +92,24 @@ func (s *priceListService) SetPrice(request requests.PriceListRequest) (models.P
 		return models.PriceList{}, err
 	}
 
+	return created, nil
+}
+
+func (s *priceListService) SetPriceInTransaction(tx *gorm.DB, productID uint, cost, price float64, effectiveAt time.Time) (models.PriceList, error) {
+	txRepo := s.priceListRepo.WithTx(tx)
+	if err := txRepo.DeactivateByProductID(productID); err != nil {
+		return models.PriceList{}, err
+	}
+	created := models.PriceList{
+		ProductID:   productID,
+		Cost:        cost,
+		Price:       price,
+		EffectiveAt: effectiveAt,
+		IsActive:    true,
+	}
+	if err := txRepo.Create(&created); err != nil {
+		return models.PriceList{}, err
+	}
 	return created, nil
 }
 
